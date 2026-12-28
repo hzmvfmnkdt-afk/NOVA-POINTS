@@ -1,0 +1,863 @@
+-- NOVA POINTS V8 | سكربت نقاط صمله (بدون عالمي وبدون تصفير + جاهز لوضع صورة الخلفية)
+-- Delta Executor (Mobile/iPad + PC) - Arabic RTL
+local env = (getgenv and getgenv()) or _G
+if env.NOVA_POINTS and type(env.NOVA_POINTS.destroy) == "function" then
+pcall(env.NOVA_POINTS.destroy)
+end
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local TS = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+local StarterGui = game:GetService("StarterGui")
+local CoreGui = game:GetService("CoreGui")
+local lp = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local DATA_FILE = "nova_points_v2.json"
+local UI_NAME = "NOVA_POINTS_V10_UI"
+local BG_IMAGE_ID = "rbxassetid://123163644854868" -- IMG_3532 (Image ID - صورة البنية مع الكود الأخضر)
+local function notify(title, text, dur)
+pcall(function()
+StarterGui:SetCore("SendNotification", {
+Title = tostring(title),
+Text = tostring(text),
+Duration = dur or 5,
+})
+end)
+end
+local function formatDuration(sec)
+sec = math.max(0, math.floor(tonumber(sec) or 0))
+local h = math.floor(sec / 3600)
+local m = math.floor((sec % 3600) / 60)
+local s = sec % 60
+if h > 0 then
+return string.format("%dس %02dد %02dث", h, m, s)
+elseif m > 0 then
+return string.format("%dد %02dث", m, s)
+else
+return string.format("%dث", s)
+end
+end
+-- === الألوان (مطابقة لستايل NOVA) ===
+local Theme = {
+Bg     = Color3.fromRGB(16, 17, 22),
+Panel  = Color3.fromRGB(24, 26, 33),
+Card   = Color3.fromRGB(32, 35, 44),
+Stroke = Color3.fromRGB(58, 62, 78),
+Red    = Color3.fromRGB(235, 52, 58),
+Green  = Color3.fromRGB(58, 204, 118),
+Gold   = Color3.fromRGB(245, 196, 66),
+Text   = Color3.fromRGB(242, 244, 250),
+Muted  = Color3.fromRGB(156, 162, 180),
+}
+local function make(class, props, parent)
+local inst = Instance.new(class)
+for k, v in pairs(props or {}) do
+inst[k] = v
+end
+if parent then inst.Parent = parent end
+return inst
+end
+local function corner(obj, r)
+return make("UICorner", {CornerRadius = UDim.new(0, r)}, obj)
+end
+local function stroke(obj, color, thick, trans)
+return make("UIStroke", {
+Color = color or Theme.Stroke,
+Thickness = thick or 1,
+Transparency = trans or 0.3,
+}, obj)
+end
+local function tween(obj, t, props)
+TS:Create(obj, TweenInfo.new(t, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play()
+end
+local function enableDrag(handle, target)
+local dragging, dragInput, dragStart, startPos
+handle.InputBegan:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+dragging = true
+dragStart = input.Position
+startPos = target.Position
+input.Changed:Connect(function()
+if input.UserInputState == Enum.UserInputState.End then
+dragging = false
+end
+end)
+end
+end)
+handle.InputChanged:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+dragInput = input
+end
+end)
+UIS.InputChanged:Connect(function(input)
+if input == dragInput and dragging then
+local delta = input.Position - dragStart
+target.Position = UDim2.new(
+startPos.X.Scale, startPos.X.Offset + delta.X,
+startPos.Y.Scale, startPos.Y.Offset + delta.Y
+)
+end
+end)
+end
+-- === التخزين الدائم (القائمة النشطة + الأرشيف المحفوظ حتى بعد الحذف) ===
+-- tracked[key] = { name, display, userId, points, leaves, joins, totalSeconds, addedAt }
+-- history[key] = { name, display, userId, points, leaves, joins, totalSeconds }
+local tracked = {}
+local history = {}
+local sessionStarts = {} -- [key] = os.time() while currently online
+local function loadData()
+pcall(function()
+if isfile and isfile(DATA_FILE) then
+local raw = readfile(DATA_FILE)
+local decoded = HttpService:JSONDecode(raw)
+if type(decoded) == "table" then
+if type(decoded.tracked) == "table" then tracked = decoded.tracked end
+if type(decoded.history) == "table" then history = decoded.history end
+end
+end
+end)
+end
+local function syncHistory(key, entry)
+if not key or not entry then return end
+history[key] = {
+name = entry.name,
+display = entry.display,
+userId = entry.userId,
+points = tonumber(entry.points) or 0,
+leaves = tonumber(entry.leaves) or 0,
+joins = tonumber(entry.joins) or 0,
+totalSeconds = tonumber(entry.totalSeconds) or 0,
+}
+end
+local function saveData()
+for k, entry in pairs(tracked) do
+syncHistory(k, entry)
+end
+pcall(function()
+if writefile then
+writefile(DATA_FILE, HttpService:JSONEncode({
+tracked = tracked,
+history = history,
+}))
+end
+end)
+end
+loadData()
+local function getKey(nameOrId)
+return string.lower(tostring(nameOrId))
+end
+local function findEntryForPlayer(plr)
+local keyName = getKey(plr.Name)
+if tracked[keyName] then return keyName, tracked[keyName] end
+for k, entry in pairs(tracked) do
+if entry.userId and tonumber(entry.userId) == plr.UserId then
+return k, entry
+end
+end
+return nil, nil
+end
+local function findHistoryForNameOrId(name, userId)
+local keyName = getKey(name)
+if history[keyName] then return keyName, history[keyName] end
+if userId then
+for k, h in pairs(history) do
+if h.userId and tonumber(h.userId) == tonumber(userId) then
+return k, h
+end
+end
+end
+return nil, nil
+end
+local function isOnlineByEntry(entry)
+for _, plr in ipairs(Players:GetPlayers()) do
+if string.lower(plr.Name) == string.lower(entry.name or "") then
+return true, plr
+end
+if entry.userId and plr.UserId == tonumber(entry.userId) then
+return true, plr
+end
+end
+return false, nil
+end
+local function getLiveSeconds(key, entry)
+local base = tonumber(entry and entry.totalSeconds) or 0
+local startT = sessionStarts[key]
+if startT then
+return base + math.max(0, os.time() - startT)
+end
+return base
+end
+-- === إنشاء الواجهة ===
+local pg = lp:FindFirstChildOfClass("PlayerGui") or lp:WaitForChild("PlayerGui", 10)
+local screen = make("ScreenGui", {
+Name = UI_NAME,
+ResetOnSpawn = false,
+ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+})
+pcall(function()
+if pg then
+local old = pg:FindFirstChild(UI_NAME)
+if old then old:Destroy() end
+end
+local oldC = CoreGui:FindFirstChild(UI_NAME)
+if oldC then oldC:Destroy() end
+end)
+if pg then
+screen.Parent = pg
+else
+local okH, h = pcall(function() return gethui and gethui() end)
+screen.Parent = (okH and h) or CoreGui
+end
+-- زر عائم دائري
+local miniBtn = make("TextButton", {
+Name = "PointsToggle",
+Size = UDim2.fromOffset(52, 52),
+Position = UDim2.new(0, 18, 0.42, 0),
+BackgroundColor3 = Theme.Bg,
+BorderSizePixel = 0,
+ClipsDescendants = true,
+Text = (BG_IMAGE_ID == "" and "نقاط" or ""),
+TextColor3 = Theme.Gold,
+Font = Enum.Font.GothamBlack,
+TextSize = 13,
+AutoButtonColor = false,
+ZIndex = 20,
+}, screen)
+corner(miniBtn, 26)
+stroke(miniBtn, Theme.Red, 1.8, 0.15)
+local miniImg = make("ImageLabel", {
+Name = "CircleImage",
+Size = UDim2.fromScale(1, 1),
+Position = UDim2.fromScale(0.5, 0.5),
+AnchorPoint = Vector2.new(0.5, 0.5),
+BackgroundTransparency = 1,
+Image = BG_IMAGE_ID,
+ImageTransparency = 0,
+ScaleType = Enum.ScaleType.Crop,
+Visible = (BG_IMAGE_ID ~= ""),
+ZIndex = 21,
+}, miniBtn)
+corner(miniImg, 26)
+enableDrag(miniBtn, miniBtn)
+-- النافذة الرئيسية
+local main = make("Frame", {
+Name = "Main",
+Size = UDim2.fromOffset(415, 396),
+Position = UDim2.new(0.5, -207, 0.5, -198),
+BackgroundColor3 = Theme.Bg,
+BackgroundTransparency = 0.08,
+BorderSizePixel = 0,
+ClipsDescendants = true,
+ZIndex = 2,
+}, screen)
+corner(main, 16)
+stroke(main, Theme.Stroke, 1.2, 0.2)
+-- خلفية الصورة (تشتغل تلقائياً أول ما نحط رابط/ID الصورة)
+local bgImg = make("ImageLabel", {
+Name = "BgImage",
+Size = UDim2.fromScale(1, 1),
+Position = UDim2.fromScale(0.5, 0.5),
+AnchorPoint = Vector2.new(0.5, 0.5),
+BackgroundTransparency = 1,
+Image = BG_IMAGE_ID,
+ImageTransparency = 0,
+ScaleType = Enum.ScaleType.Crop,
+Visible = (BG_IMAGE_ID ~= ""),
+ZIndex = 1,
+}, main)
+corner(bgImg, 16)
+-- الشريط العلوي
+local topbar = make("Frame", {
+Size = UDim2.new(1, -16, 0, 42),
+Position = UDim2.fromOffset(8, 8),
+BackgroundColor3 = Theme.Panel,
+BackgroundTransparency = 0.45,
+BorderSizePixel = 0,
+ZIndex = 3,
+}, main)
+corner(topbar, 12)
+stroke(topbar, Theme.Stroke, 1, 0.5)
+enableDrag(topbar, main)
+make("TextLabel", {
+Size = UDim2.new(1, -96, 1, 0),
+Position = UDim2.fromScale(0.5, 0.5),
+AnchorPoint = Vector2.new(0.5, 0.5),
+BackgroundTransparency = 1,
+Text = "NOVA POINTS V10",
+TextColor3 = Theme.Text,
+Font = Enum.Font.GothamBlack,
+TextSize = 15,
+ZIndex = 4,
+}, topbar)
+local closeBtn = make("TextButton", {
+Size = UDim2.fromOffset(26, 26),
+Position = UDim2.new(0, 8, 0.5, -13),
+BackgroundColor3 = Theme.Card,
+BackgroundTransparency = 0.35,
+BorderSizePixel = 0,
+Text = "×",
+TextColor3 = Theme.Muted,
+Font = Enum.Font.GothamBold,
+TextSize = 16,
+AutoButtonColor = false,
+ZIndex = 4,
+}, topbar)
+corner(closeBtn, 13)
+local minBtn = make("TextButton", {
+Size = UDim2.fromOffset(26, 26),
+Position = UDim2.new(0, 38, 0.5, -13),
+BackgroundColor3 = Theme.Card,
+BackgroundTransparency = 0.35,
+BorderSizePixel = 0,
+Text = "–",
+TextColor3 = Theme.Muted,
+Font = Enum.Font.GothamBold,
+TextSize = 15,
+AutoButtonColor = false,
+ZIndex = 4,
+}, topbar)
+corner(minBtn, 13)
+local statusDot = make("Frame", {
+Size = UDim2.fromOffset(8, 8),
+Position = UDim2.new(1, -18, 0.5, -4),
+BackgroundColor3 = Theme.Red,
+BorderSizePixel = 0,
+ZIndex = 4,
+}, topbar)
+corner(statusDot, 4)
+-- شريط الإدخال (تسجيل لاعب بالاسم)
+local inputRow = make("Frame", {
+Size = UDim2.new(1, -16, 0, 38),
+Position = UDim2.fromOffset(8, 56),
+BackgroundColor3 = Theme.Panel,
+BackgroundTransparency = 0.45,
+BorderSizePixel = 0,
+ZIndex = 3,
+}, main)
+corner(inputRow, 10)
+stroke(inputRow, Theme.Stroke, 1, 0.5)
+local nameBox = make("TextBox", {
+Size = UDim2.new(1, -96, 1, 0),
+Position = UDim2.fromOffset(10, 0),
+BackgroundTransparency = 1,
+Text = "",
+PlaceholderText = "اكتب اسم اللاعب...",
+PlaceholderColor3 = Theme.Muted,
+TextColor3 = Theme.Text,
+Font = Enum.Font.GothamMedium,
+TextSize = 13,
+TextXAlignment = Enum.TextXAlignment.Right,
+ClearTextOnFocus = false,
+ZIndex = 4,
+}, inputRow)
+local addBtn = make("TextButton", {
+Size = UDim2.fromOffset(76, 28),
+Position = UDim2.new(1, -81, 0.5, -14),
+BackgroundColor3 = Theme.Red,
+BorderSizePixel = 0,
+Text = "تسجيل",
+TextColor3 = Theme.Text,
+Font = Enum.Font.GothamBold,
+TextSize = 12,
+AutoButtonColor = false,
+ZIndex = 4,
+}, inputRow)
+corner(addBtn, 8)
+-- أزرار التبديل بين (المسجلين / لاعبين السيرفر)
+local switchRow = make("Frame", {
+Size = UDim2.new(1, -16, 0, 32),
+Position = UDim2.fromOffset(8, 100),
+BackgroundTransparency = 1,
+ZIndex = 3,
+}, main)
+local tabTrackedBtn = make("TextButton", {
+Size = UDim2.new(0.5, -3, 1, 0),
+Position = UDim2.fromOffset(0, 0),
+BackgroundColor3 = Theme.Card,
+BackgroundTransparency = 0.42,
+BorderSizePixel = 0,
+Text = "المسجلين (0)",
+TextColor3 = Theme.Text,
+Font = Enum.Font.GothamBold,
+TextSize = 12,
+AutoButtonColor = false,
+ZIndex = 4,
+}, switchRow)
+corner(tabTrackedBtn, 9)
+stroke(tabTrackedBtn, Theme.Stroke, 1, 0.4)
+local tabServerBtn = make("TextButton", {
+Size = UDim2.new(0.5, -3, 1, 0),
+Position = UDim2.new(0.5, 3, 0, 0),
+BackgroundColor3 = Theme.Panel,
+BackgroundTransparency = 0.50,
+BorderSizePixel = 0,
+Text = "لاعبين السيرفر",
+TextColor3 = Theme.Muted,
+Font = Enum.Font.GothamBold,
+TextSize = 12,
+AutoButtonColor = false,
+ZIndex = 4,
+}, switchRow)
+corner(tabServerBtn, 9)
+stroke(tabServerBtn, Theme.Stroke, 1, 0.5)
+-- قائمة العرض
+local listFrame = make("ScrollingFrame", {
+Size = UDim2.new(1, -16, 1, -148),
+Position = UDim2.fromOffset(8, 138),
+BackgroundTransparency = 1,
+BorderSizePixel = 0,
+ScrollBarThickness = 3,
+ScrollBarImageColor3 = Theme.Stroke,
+CanvasSize = UDim2.new(),
+AutomaticCanvasSize = Enum.AutomaticSize.Y,
+ZIndex = 3,
+}, main)
+make("UIListLayout", {
+Padding = UDim.new(0, 6),
+SortOrder = Enum.SortOrder.LayoutOrder,
+}, listFrame)
+local activeTab = "tracked" -- "tracked" | "server"
+local statsLabels = {} -- [key] = TextLabel for live time updates
+local refreshList -- forward declare
+local function clearList()
+statsLabels = {}
+for _, child in ipairs(listFrame:GetChildren()) do
+if child:IsA("Frame") or child:IsA("TextLabel") then
+child:Destroy()
+end
+end
+end
+local function countTracked()
+local c = 0
+for _ in pairs(tracked) do c = c + 1 end
+return c
+end
+local function buildStatsText(key, entry)
+local leaves = tonumber(entry.leaves) or 0
+local joins = tonumber(entry.joins) or 0
+local timeStr = formatDuration(getLiveSeconds(key, entry))
+return "طلعات: " .. tostring(leaves) .. "  •  دخلات: " .. tostring(joins) .. "  •  الوقت: " .. timeStr
+end
+local function registerPlayer(targetName, targetUserId, targetDisplay)
+targetName = tostring(targetName or ""):match("^%s*(.-)%s*$")
+if targetName == "" then return end
+-- البحث عن اللاعب بالسيرفر الحالي أولاً
+local matchedPlr = nil
+local lower = string.lower(targetName)
+for _, p in ipairs(Players:GetPlayers()) do
+if string.lower(p.Name) == lower then
+matchedPlr = p
+break
+end
+end
+if not matchedPlr then
+for _, p in ipairs(Players:GetPlayers()) do
+if string.find(string.lower(p.Name), lower, 1, true)
+or string.find(string.lower(p.DisplayName), lower, 1, true) then
+matchedPlr = p
+break
+end
+end
+end
+if matchedPlr then
+targetName = matchedPlr.Name
+targetUserId = matchedPlr.UserId
+targetDisplay = matchedPlr.DisplayName
+end
+local key = getKey(targetName)
+if tracked[key] then
+notify("NOVA POINTS", targetName .. " مسجل أصلاً (النقاط: " .. tostring(tracked[key].points or 0) .. ")", 4)
+return
+end
+-- استرجاع السجل القديم من الأرشيف إذا انحذف ورجع انكتب
+local _, oldHist = findHistoryForNameOrId(targetName, targetUserId)
+local restored = (oldHist ~= nil)
+local entry = {
+name = targetName,
+display = targetDisplay or (oldHist and oldHist.display) or targetName,
+userId = targetUserId or (oldHist and oldHist.userId),
+points = oldHist and (tonumber(oldHist.points) or 0) or 0,
+leaves = oldHist and (tonumber(oldHist.leaves) or 0) or 0,
+joins = oldHist and (tonumber(oldHist.joins) or 0) or 0,
+totalSeconds = oldHist and (tonumber(oldHist.totalSeconds) or 0) or 0,
+addedAt = os.time(),
+}
+-- إذا اللاعب موجود حالياً بالسيرفر نبدأ حساب وقته
+if matchedPlr then
+sessionStarts[key] = os.time()
+if entry.joins == 0 then
+entry.joins = 1
+end
+end
+tracked[key] = entry
+syncHistory(key, entry)
+-- جلب UserId إذا ما كان موجود
+if not entry.userId then
+task.spawn(function()
+local ok, uid = pcall(function() return Players:GetUserIdFromNameAsync(targetName) end)
+if ok and uid and tracked[key] then
+tracked[key].userId = uid
+saveData()
+if refreshList then refreshList() end
+end
+end)
+end
+saveData()
+if restored then
+notify(
+"تم استرجاع السجل!",
+targetName .. " رجع انضاف — طلعات: " .. tostring(entry.leaves) .. " | دخلات: " .. tostring(entry.joins) .. " | الوقت: " .. formatDuration(entry.totalSeconds),
+6
+)
+else
+notify("تم التسجيل", "تمت إضافة " .. targetName .. " — تنحفظ طلعاته ودخلاته ووقته حتى لو انحذف", 4)
+end
+if refreshList then refreshList() end
+end
+local function flushOnlineTimeForKey(key)
+local entry = tracked[key]
+local startT = sessionStarts[key]
+if entry and startT then
+entry.totalSeconds = (tonumber(entry.totalSeconds) or 0) + math.max(0, os.time() - startT)
+sessionStarts[key] = nil
+syncHistory(key, entry)
+end
+end
+refreshList = function()
+clearList()
+local total = countTracked()
+tabTrackedBtn.Text = "المسجلين (" .. tostring(total) .. ")"
+if activeTab == "tracked" then
+if total == 0 then
+make("TextLabel", {
+Size = UDim2.new(1, 0, 0, 80),
+BackgroundTransparency = 1,
+Text = "ماكو لاعبين مسجلين حالياً\nإذا حذفت لاعب ورجعت كتبته ترجعله كل إحصائياته",
+TextColor3 = Theme.Muted,
+Font = Enum.Font.GothamMedium,
+TextSize = 12,
+TextWrapped = true,
+ZIndex = 4,
+}, listFrame)
+return
+end
+local items = {}
+for k, entry in pairs(tracked) do
+table.insert(items, {key = k, entry = entry})
+end
+table.sort(items, function(a, b)
+local pa, pb = tonumber(a.entry.points) or 0, tonumber(b.entry.points) or 0
+if pa ~= pb then return pa > pb end
+return (a.entry.name or "") < (b.entry.name or "")
+end)
+for idx, item in ipairs(items) do
+local key, entry = item.key, item.entry
+local online = isOnlineByEntry(entry)
+local card = make("Frame", {
+Size = UDim2.new(1, -4, 0, 66),
+BackgroundColor3 = Theme.Card,
+BackgroundTransparency = 0.48,
+BorderSizePixel = 0,
+LayoutOrder = idx,
+ZIndex = 4,
+}, listFrame)
+corner(card, 11)
+stroke(card, online and Theme.Green or Theme.Stroke, 1, online and 0.45 or 0.55)
+local avatar = make("ImageLabel", {
+Size = UDim2.fromOffset(38, 38),
+Position = UDim2.new(1, -46, 0.5, -19),
+BackgroundColor3 = Theme.Panel,
+BorderSizePixel = 0,
+Image = entry.userId and ("rbxthumb://type=AvatarHeadShot&id=" .. tostring(entry.userId) .. "&w=150&h=150") or "",
+ZIndex = 5,
+}, card)
+corner(avatar, 19)
+local dot = make("Frame", {
+Size = UDim2.fromOffset(10, 10),
+Position = UDim2.new(1, -18, 0.5, 9),
+BackgroundColor3 = online and Theme.Green or Theme.Red,
+BorderSizePixel = 0,
+ZIndex = 6,
+}, card)
+corner(dot, 5)
+stroke(dot, Theme.Card, 1.5, 0)
+-- السطر الأول: الاسم + الحالة + النقاط
+make("TextLabel", {
+Size = UDim2.new(1, -118, 0, 20),
+Position = UDim2.fromOffset(66, 10),
+BackgroundTransparency = 1,
+Text = tostring(entry.name or key) .. "  •  نقاط: " .. tostring(entry.points or 0),
+TextColor3 = Theme.Text,
+Font = Enum.Font.GothamBold,
+TextSize = 12,
+TextXAlignment = Enum.TextXAlignment.Right,
+TextTruncate = Enum.TextTruncate.AtEnd,
+ZIndex = 5,
+}, card)
+-- السطر الثاني: طلعات / دخلات / الوقت بالسيرفر
+local statsLbl = make("TextLabel", {
+Size = UDim2.new(1, -118, 0, 20),
+Position = UDim2.fromOffset(66, 33),
+BackgroundTransparency = 1,
+Text = buildStatsText(key, entry),
+TextColor3 = online and Theme.Green or Theme.Gold,
+Font = Enum.Font.GothamMedium,
+TextSize = 11,
+TextXAlignment = Enum.TextXAlignment.Right,
+TextTruncate = Enum.TextTruncate.AtEnd,
+ZIndex = 5,
+}, card)
+statsLabels[key] = statsLbl
+-- زر حذف (يشيله من القائمة لكن يحتفظ بسجله بالأرشيف)
+local delBtn = make("TextButton", {
+Size = UDim2.fromOffset(48, 28),
+Position = UDim2.new(0, 8, 0.5, -14),
+BackgroundColor3 = Theme.Red,
+BorderSizePixel = 0,
+Text = "حذف",
+TextColor3 = Theme.Text,
+Font = Enum.Font.GothamBold,
+TextSize = 11,
+AutoButtonColor = false,
+ZIndex = 5,
+}, card)
+corner(delBtn, 7)
+delBtn.MouseButton1Click:Connect(function()
+local removedName = entry.name or key
+flushOnlineTimeForKey(key)
+syncHistory(key, tracked[key])
+tracked[key] = nil
+saveData()
+notify("تم الحذف (مع حفظ السجل)", "انشال " .. removedName .. " — وإذا رجعت كتبته ترجعله كل إحصائياته", 4)
+refreshList()
+end)
+end
+else
+-- قائمة لاعبين السيرفر الحالي
+local others = {}
+for _, p in ipairs(Players:GetPlayers()) do
+table.insert(others, p)
+end
+if #others == 0 then
+make("TextLabel", {
+Size = UDim2.new(1, 0, 0, 80),
+BackgroundTransparency = 1,
+Text = "ماكو لاعبين ثانيين بالسيرفر هسه",
+TextColor3 = Theme.Muted,
+Font = Enum.Font.GothamMedium,
+TextSize = 13,
+ZIndex = 4,
+}, listFrame)
+return
+end
+table.sort(others, function(a, b)
+if a == lp then return true end
+if b == lp then return false end
+return a.Name < b.Name
+end)
+for idx, p in ipairs(others) do
+local key = findEntryForPlayer(p)
+local already = (key ~= nil)
+local card = make("Frame", {
+Size = UDim2.new(1, -4, 0, 50),
+BackgroundColor3 = Theme.Card,
+BackgroundTransparency = 0.48,
+BorderSizePixel = 0,
+LayoutOrder = idx,
+ZIndex = 4,
+}, listFrame)
+corner(card, 11)
+stroke(card, already and Theme.Green or Theme.Stroke, 1, 0.45)
+local avatar = make("ImageLabel", {
+Size = UDim2.fromOffset(34, 34),
+Position = UDim2.new(1, -42, 0.5, -17),
+BackgroundColor3 = Theme.Panel,
+BorderSizePixel = 0,
+Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(p.UserId) .. "&w=150&h=150",
+ZIndex = 5,
+}, card)
+corner(avatar, 17)
+make("TextLabel", {
+Size = UDim2.new(1, -135, 0, 20),
+Position = UDim2.fromOffset(82, 7),
+BackgroundTransparency = 1,
+Text = (p == lp) and (p.DisplayName .. " (أنت)") or p.DisplayName,
+TextColor3 = Theme.Text,
+Font = Enum.Font.GothamBold,
+TextSize = 13,
+TextXAlignment = Enum.TextXAlignment.Right,
+TextTruncate = Enum.TextTruncate.AtEnd,
+ZIndex = 5,
+}, card)
+make("TextLabel", {
+Size = UDim2.new(1, -135, 0, 16),
+Position = UDim2.fromOffset(82, 26),
+BackgroundTransparency = 1,
+Text = "@" .. p.Name,
+TextColor3 = Theme.Muted,
+Font = Enum.Font.Gotham,
+TextSize = 11,
+TextXAlignment = Enum.TextXAlignment.Right,
+TextTruncate = Enum.TextTruncate.AtEnd,
+ZIndex = 5,
+}, card)
+local regBtn = make("TextButton", {
+Size = UDim2.fromOffset(66, 28),
+Position = UDim2.new(0, 8, 0.5, -14),
+BackgroundColor3 = already and Theme.Green or Theme.Red,
+BorderSizePixel = 0,
+Text = already and "مسجل ✓" or "تسجيل",
+TextColor3 = Theme.Text,
+Font = Enum.Font.GothamBold,
+TextSize = 11,
+AutoButtonColor = false,
+ZIndex = 5,
+}, card)
+corner(regBtn, 7)
+regBtn.MouseButton1Click:Connect(function()
+if already then
+flushOnlineTimeForKey(key)
+syncHistory(key, tracked[key])
+tracked[key] = nil
+saveData()
+notify("تم الحذف (مع حفظ السجل)", "انشال " .. p.Name .. " من القائمة النشطة", 3)
+else
+registerPlayer(p.Name, p.UserId, p.DisplayName)
+end
+refreshList()
+end)
+end
+end
+end
+local function switchTab(tab)
+activeTab = tab
+if tab == "tracked" then
+tween(tabTrackedBtn, 0.12, {BackgroundColor3 = Theme.Card, TextColor3 = Theme.Text})
+tween(tabServerBtn, 0.12, {BackgroundColor3 = Theme.Panel, TextColor3 = Theme.Muted})
+else
+tween(tabServerBtn, 0.12, {BackgroundColor3 = Theme.Card, TextColor3 = Theme.Text})
+tween(tabTrackedBtn, 0.12, {BackgroundColor3 = Theme.Panel, TextColor3 = Theme.Muted})
+end
+refreshList()
+end
+tabTrackedBtn.MouseButton1Click:Connect(function() switchTab("tracked") end)
+tabServerBtn.MouseButton1Click:Connect(function() switchTab("server") end)
+addBtn.MouseButton1Click:Connect(function()
+local txt = nameBox.Text
+nameBox.Text = ""
+registerPlayer(txt)
+end)
+nameBox.FocusLost:Connect(function(enterPressed)
+if enterPressed and nameBox.Text ~= "" then
+local txt = nameBox.Text
+nameBox.Text = ""
+registerPlayer(txt)
+end
+end)
+miniBtn.MouseButton1Click:Connect(function()
+main.Visible = not main.Visible
+end)
+minBtn.MouseButton1Click:Connect(function()
+main.Visible = false
+end)
+closeBtn.MouseButton1Click:Connect(function()
+main.Visible = false
+end)
+-- === مراقبة خروج ودخول اللاعبين + حساب الوقت بالسيرفر ===
+local conns = {}
+local alive = true
+-- عند خروج لاعب مسجل → +1 نقطة + +1 طلعة + حفظ الوقت + إشعار
+table.insert(conns, Players.PlayerRemoving:Connect(function(plr)
+local key, entry = findEntryForPlayer(plr)
+if key and entry then
+flushOnlineTimeForKey(key)
+entry.points = (tonumber(entry.points) or 0) + 1
+entry.leaves = (tonumber(entry.leaves) or 0) + 1
+entry.userId = entry.userId or plr.UserId
+entry.display = plr.DisplayName
+saveData()
+notify(
+"خروج لاعب مسجل!",
+plr.Name .. " طلع — نقاط: " .. tostring(entry.points) .. " | طلعات: " .. tostring(entry.leaves) .. " | الوقت: " .. formatDuration(entry.totalSeconds),
+6
+)
+end
+task.defer(refreshList)
+end))
+-- عند دخول لاعب مسجل → +1 دخلة + بدء عداد الوقت + إشعار فوري + يبقى مسجل
+table.insert(conns, Players.PlayerAdded:Connect(function(plr)
+local key, entry = findEntryForPlayer(plr)
+if key and entry then
+entry.joins = (tonumber(entry.joins) or 0) + 1
+entry.userId = entry.userId or plr.UserId
+entry.display = plr.DisplayName
+sessionStarts[key] = os.time()
+saveData()
+notify(
+"رجع لاعب مسجل!",
+plr.Name .. " دخل مرة ثانية (دخلات: " .. tostring(entry.joins) .. " | طلعات: " .. tostring(entry.leaves) .. " | نقاط: " .. tostring(entry.points) .. ")",
+7
+)
+end
+task.defer(refreshList)
+end))
+-- فحص اللاعبين الموجودين حالياً بالسيرفر عند التشغيل
+for _, plr in ipairs(Players:GetPlayers()) do
+local key, entry = findEntryForPlayer(plr)
+if key and entry then
+sessionStarts[key] = os.time()
+if plr ~= lp then
+notify(
+"لاعب مسجل بالسيرفر!",
+plr.Name .. " موجود هنا — طلعات: " .. tostring(entry.leaves or 0) .. " | دخلات: " .. tostring(entry.joins or 0) .. " | الوقت: " .. formatDuration(entry.totalSeconds),
+6
+)
+end
+end
+end
+-- تحديث الوقت الحي كل ثانية + حفظ دوري كل 15 ثانية
+task.spawn(function()
+local tickCount = 0
+while alive do
+task.wait(1)
+if not alive then break end
+tickCount = tickCount + 1
+if activeTab == "tracked" then
+for key, lbl in pairs(statsLabels) do
+if lbl and lbl.Parent and tracked[key] then
+lbl.Text = buildStatsText(key, tracked[key])
+end
+end
+end
+if tickCount >= 15 then
+tickCount = 0
+local changed = false
+for key, startT in pairs(sessionStarts) do
+if tracked[key] and startT then
+local now = os.time()
+tracked[key].totalSeconds = (tonumber(tracked[key].totalSeconds) or 0) + math.max(0, now - startT)
+sessionStarts[key] = now
+changed = true
+end
+end
+if changed then saveData() end
+end
+end
+end)
+env.NOVA_POINTS = {
+destroy = function()
+alive = false
+for key in pairs(sessionStarts) do
+flushOnlineTimeForKey(key)
+end
+saveData()
+for _, c in ipairs(conns) do
+pcall(function() c:Disconnect() end)
+end
+if screen then
+pcall(function() screen:Destroy() end)
+end
+env.NOVA_POINTS = nil
+end,
+}
+refreshList()
+notify("NOVA POINTS V8", "تم تشغيل سكربت النقاط بنجاح", 4)
