@@ -1,4 +1,4 @@
--- NOVA POINTS V8 | سكربت نقاط صمله (بدون عالمي وبدون تصفير + جاهز لوضع صورة الخلفية)
+-- NOVA POINTS V15 | سكربت نقاط صمله + VR7 + سكربت حميدان في قائمة سكربتات صمله
 -- Delta Executor (Mobile/iPad + PC) - Arabic RTL
 local env = (getgenv and getgenv()) or _G
 if env.NOVA_POINTS and type(env.NOVA_POINTS.destroy) == "function" then
@@ -12,8 +12,13 @@ local StarterGui = game:GetService("StarterGui")
 local CoreGui = game:GetService("CoreGui")
 local lp = Players.LocalPlayer or Players.PlayerAdded:Wait()
 local DATA_FILE = "nova_points_v2.json"
-local UI_NAME = "NOVA_POINTS_V10_UI"
+local UI_NAME = "NOVA_POINTS_V15_UI"
 local BG_IMAGE_ID = "rbxassetid://123163644854868" -- IMG_3532 (Image ID - صورة البنية مع الكود الأخضر)
+-- === قائمة سكربتات صمله (ضيف السكربتات أو الروابط هنا) ===
+local SAMLA_SCRIPTS = {
+{ name = "VR7", url = "https://rawscripts.net/raw/Universal-Script-VR7-45290" },
+{ name = "سكربت حميدان", url = "https://raw.githubusercontent.com/hzmvfmnkdt-afk/Hamdan/refs/heads/main/Hamdan" },
+}
 local function notify(title, text, dur)
 pcall(function()
 StarterGui:SetCore("SendNotification", {
@@ -282,7 +287,7 @@ Size = UDim2.new(1, -96, 1, 0),
 Position = UDim2.fromScale(0.5, 0.5),
 AnchorPoint = Vector2.new(0.5, 0.5),
 BackgroundTransparency = 1,
-Text = "NOVA POINTS V10",
+Text = "NOVA POINTS V15",
 TextColor3 = Theme.Text,
 Font = Enum.Font.GothamBlack,
 TextSize = 15,
@@ -362,7 +367,7 @@ AutoButtonColor = false,
 ZIndex = 4,
 }, inputRow)
 corner(addBtn, 8)
--- أزرار التبديل بين (المسجلين / لاعبين السيرفر)
+-- أزرار التبديل بين (المسجلين / لاعبين السيرفر / سكربتات صمله)
 local switchRow = make("Frame", {
 Size = UDim2.new(1, -16, 0, 32),
 Position = UDim2.fromOffset(8, 100),
@@ -370,35 +375,50 @@ BackgroundTransparency = 1,
 ZIndex = 3,
 }, main)
 local tabTrackedBtn = make("TextButton", {
-Size = UDim2.new(0.5, -3, 1, 0),
-Position = UDim2.fromOffset(0, 0),
+Size = UDim2.new(0.333, -4, 1, 0),
+Position = UDim2.new(0, 0, 0, 0),
 BackgroundColor3 = Theme.Card,
 BackgroundTransparency = 0.42,
 BorderSizePixel = 0,
 Text = "المسجلين (0)",
 TextColor3 = Theme.Text,
 Font = Enum.Font.GothamBold,
-TextSize = 12,
+TextSize = 11,
 AutoButtonColor = false,
 ZIndex = 4,
 }, switchRow)
 corner(tabTrackedBtn, 9)
 stroke(tabTrackedBtn, Theme.Stroke, 1, 0.4)
 local tabServerBtn = make("TextButton", {
-Size = UDim2.new(0.5, -3, 1, 0),
-Position = UDim2.new(0.5, 3, 0, 0),
+Size = UDim2.new(0.333, -4, 1, 0),
+Position = UDim2.new(0.333, 2, 0, 0),
 BackgroundColor3 = Theme.Panel,
 BackgroundTransparency = 0.50,
 BorderSizePixel = 0,
 Text = "لاعبين السيرفر",
 TextColor3 = Theme.Muted,
 Font = Enum.Font.GothamBold,
-TextSize = 12,
+TextSize = 11,
 AutoButtonColor = false,
 ZIndex = 4,
 }, switchRow)
 corner(tabServerBtn, 9)
 stroke(tabServerBtn, Theme.Stroke, 1, 0.5)
+local tabScriptsBtn = make("TextButton", {
+Size = UDim2.new(0.333, -4, 1, 0),
+Position = UDim2.new(0.666, 4, 0, 0),
+BackgroundColor3 = Theme.Panel,
+BackgroundTransparency = 0.50,
+BorderSizePixel = 0,
+Text = "سكربتات صمله",
+TextColor3 = Theme.Muted,
+Font = Enum.Font.GothamBold,
+TextSize = 11,
+AutoButtonColor = false,
+ZIndex = 4,
+}, switchRow)
+corner(tabScriptsBtn, 9)
+stroke(tabScriptsBtn, Theme.Stroke, 1, 0.5)
 -- قائمة العرض
 local listFrame = make("ScrollingFrame", {
 Size = UDim2.new(1, -16, 1, -148),
@@ -415,7 +435,7 @@ make("UIListLayout", {
 Padding = UDim.new(0, 6),
 SortOrder = Enum.SortOrder.LayoutOrder,
 }, listFrame)
-local activeTab = "tracked" -- "tracked" | "server"
+local activeTab = "tracked" -- "tracked" | "server" | "scripts"
 local statsLabels = {} -- [key] = TextLabel for live time updates
 local refreshList -- forward declare
 local function clearList()
@@ -631,7 +651,7 @@ notify("تم الحذف (مع حفظ السجل)", "انشال " .. removedName 
 refreshList()
 end)
 end
-else
+elseif activeTab == "server" then
 -- قائمة لاعبين السيرفر الحالي
 local others = {}
 for _, p in ipairs(Players:GetPlayers()) do
@@ -726,21 +746,109 @@ end
 refreshList()
 end)
 end
+elseif activeTab == "scripts" then
+if #SAMLA_SCRIPTS == 0 then
+local emptyCard = make("Frame", {
+Size = UDim2.new(1, -4, 0, 56),
+BackgroundColor3 = Theme.Card,
+BackgroundTransparency = 0.48,
+BorderSizePixel = 0,
+LayoutOrder = 1,
+ZIndex = 4,
+}, listFrame)
+corner(emptyCard, 10)
+stroke(emptyCard, Theme.Stroke, 1, 0.45)
+make("TextLabel", {
+Size = UDim2.new(1, -20, 1, 0),
+Position = UDim2.fromOffset(10, 0),
+BackgroundTransparency = 1,
+Text = "قائمة سكربتات صمله جاهزة — أرسل السكربتات لإضافتها هنا",
+TextColor3 = Theme.Muted,
+Font = Enum.Font.GothamBold,
+TextSize = 12,
+TextWrapped = true,
+ZIndex = 5,
+}, emptyCard)
+else
+for idx, sc in ipairs(SAMLA_SCRIPTS) do
+local card = make("Frame", {
+Size = UDim2.new(1, -4, 0, 46),
+BackgroundColor3 = Theme.Card,
+BackgroundTransparency = 0.48,
+BorderSizePixel = 0,
+LayoutOrder = idx,
+ZIndex = 4,
+}, listFrame)
+corner(card, 10)
+stroke(card, Theme.Stroke, 1, 0.45)
+make("TextLabel", {
+Size = UDim2.new(1, -96, 1, 0),
+Position = UDim2.fromOffset(82, 0),
+BackgroundTransparency = 1,
+Text = tostring(sc.name or ("سكربت " .. idx)),
+TextColor3 = Theme.Text,
+Font = Enum.Font.GothamBold,
+TextSize = 13,
+TextXAlignment = Enum.TextXAlignment.Right,
+TextTruncate = Enum.TextTruncate.AtEnd,
+ZIndex = 5,
+}, card)
+local runBtn = make("TextButton", {
+Size = UDim2.fromOffset(66, 28),
+Position = UDim2.new(0, 8, 0.5, -14),
+BackgroundColor3 = Theme.Red,
+BorderSizePixel = 0,
+Text = "تشغيل",
+TextColor3 = Theme.Text,
+Font = Enum.Font.GothamBold,
+TextSize = 11,
+AutoButtonColor = false,
+ZIndex = 5,
+}, card)
+corner(runBtn, 7)
+runBtn.MouseButton1Click:Connect(function()
+notify("سكربتات صمله", "جاري تشغيل: " .. tostring(sc.name or "سكربت"), 3)
+task.spawn(function()
+local ok, err = pcall(function()
+if type(sc.callback) == "function" then
+sc.callback()
+elseif sc.url and sc.url ~= "" then
+local body = game:HttpGet(sc.url)
+local fn, lerr = loadstring(body)
+if not fn then
+error(lerr or "loadstring failed")
+end
+fn()
+end
+end)
+if not ok then
+notify("خطأ بالتشغيل", tostring(err), 5)
+end
+end)
+end)
+end
+end
 end
 end
 local function switchTab(tab)
 activeTab = tab
-if tab == "tracked" then
-tween(tabTrackedBtn, 0.12, {BackgroundColor3 = Theme.Card, TextColor3 = Theme.Text})
-tween(tabServerBtn, 0.12, {BackgroundColor3 = Theme.Panel, TextColor3 = Theme.Muted})
-else
-tween(tabServerBtn, 0.12, {BackgroundColor3 = Theme.Card, TextColor3 = Theme.Text})
-tween(tabTrackedBtn, 0.12, {BackgroundColor3 = Theme.Panel, TextColor3 = Theme.Muted})
-end
+tween(tabTrackedBtn, 0.12, {
+BackgroundColor3 = (tab == "tracked") and Theme.Card or Theme.Panel,
+TextColor3 = (tab == "tracked") and Theme.Text or Theme.Muted,
+})
+tween(tabServerBtn, 0.12, {
+BackgroundColor3 = (tab == "server") and Theme.Card or Theme.Panel,
+TextColor3 = (tab == "server") and Theme.Text or Theme.Muted,
+})
+tween(tabScriptsBtn, 0.12, {
+BackgroundColor3 = (tab == "scripts") and Theme.Card or Theme.Panel,
+TextColor3 = (tab == "scripts") and Theme.Text or Theme.Muted,
+})
 refreshList()
 end
 tabTrackedBtn.MouseButton1Click:Connect(function() switchTab("tracked") end)
 tabServerBtn.MouseButton1Click:Connect(function() switchTab("server") end)
+tabScriptsBtn.MouseButton1Click:Connect(function() switchTab("scripts") end)
 addBtn.MouseButton1Click:Connect(function()
 local txt = nameBox.Text
 nameBox.Text = ""
@@ -765,23 +873,69 @@ end)
 -- === مراقبة خروج ودخول اللاعبين + حساب الوقت بالسيرفر ===
 local conns = {}
 local alive = true
--- عند خروج لاعب مسجل → +1 نقطة + +1 طلعة + حفظ الوقت + إشعار
+local localLeaving = false
+-- عند خروج/تنقل صاحب السكربت نفسه → حفظ الوقت فقط بدون احتساب أي نقطة لأحد
+pcall(function()
+table.insert(conns, lp.OnTeleport:Connect(function(state)
+if state == Enum.TeleportState.Started or state == Enum.TeleportState.InProgress then
+localLeaving = true
+for k in pairs(tracked) do
+flushOnlineTimeForKey(k)
+end
+saveData()
+elseif state == Enum.TeleportState.Failed then
+localLeaving = false
+end
+end))
+end)
+-- عند خروج لاعب مسجل → لا تنحسب نقطة إلا إذا طلع اللاعب المسجل وصاحب السكربت بعده داخل السيرفر!
 table.insert(conns, Players.PlayerRemoving:Connect(function(plr)
+-- إذا صاحب السكربت هو اللي طلع → ما ينحسب أي نقطة لأحد
+if plr == lp then
+localLeaving = true
+for k in pairs(tracked) do
+flushOnlineTimeForKey(k)
+end
+saveData()
+return
+end
+if localLeaving or not lp.Parent then
+return
+end
 local key, entry = findEntryForPlayer(plr)
 if key and entry then
+local savedUid = plr.UserId
+local savedDisplay = plr.DisplayName
+local savedName = plr.Name
+-- انتظار لحظة قصيرة للتأكد إن صاحب السكربت نفسه ما طلع بنفس الوقت
+task.delay(0.35, function()
+if not alive or localLeaving or not lp.Parent or not lp:IsDescendantOf(Players) then
+return
+end
+-- تأكد إن اللاعب المسجل فعلاً خارج السيرفر الآن
+if plr.Parent == Players then
+return
+end
+local cur = tracked[key]
+if not cur then
+return
+end
 flushOnlineTimeForKey(key)
-entry.points = (tonumber(entry.points) or 0) + 1
-entry.leaves = (tonumber(entry.leaves) or 0) + 1
-entry.userId = entry.userId or plr.UserId
-entry.display = plr.DisplayName
+cur.points = (tonumber(cur.points) or 0) + 1
+cur.leaves = (tonumber(cur.leaves) or 0) + 1
+cur.userId = cur.userId or savedUid
+cur.display = savedDisplay
 saveData()
 notify(
 "خروج لاعب مسجل!",
-plr.Name .. " طلع — نقاط: " .. tostring(entry.points) .. " | طلعات: " .. tostring(entry.leaves) .. " | الوقت: " .. formatDuration(entry.totalSeconds),
+savedName .. " طلع — نقاط: " .. tostring(cur.points) .. " | طلعات: " .. tostring(cur.leaves) .. " | الوقت: " .. formatDuration(cur.totalSeconds),
 6
 )
-end
+refreshList()
+end)
+else
 task.defer(refreshList)
+end
 end))
 -- عند دخول لاعب مسجل → +1 دخلة + بدء عداد الوقت + إشعار فوري + يبقى مسجل
 table.insert(conns, Players.PlayerAdded:Connect(function(plr)
